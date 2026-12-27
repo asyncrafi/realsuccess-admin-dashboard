@@ -1,4 +1,4 @@
-export type SettingTabType = "edit-profile" | "change-password" | "privacy-policy" | "terms-conditions" | "faq" | "webhooks";
+export type SettingTabType = "edit-profile" | "change-password" | "privacy-policy" | "terms-conditions" | "faq";
 
 export interface UserProfileData {
   userName: string;

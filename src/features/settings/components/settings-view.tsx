@@ -9,7 +9,6 @@ import { ChangePasswordTab } from "./change-password-tab";
 import { PrivacyPolicyTab } from "./privacy-policy-tab";
 import { TermsConditionsTab } from "./terms-conditions-tab";
 import { FaqTab } from "./faq-tab";
-import { WebhooksTab } from "./webhooks-tab";
 import { cn } from "@/lib/utils";
 
 export function SettingsView() {
@@ -191,21 +190,6 @@ export function SettingsView() {
               <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[oklch(0.48_0.1394_252.75)] rounded-full" />
             )}
           </button>
-
-          <button
-            onClick={() => setActiveTab("webhooks")}
-            className={cn(
-              "pb-2.5 sm:pb-3 transition-colors relative whitespace-nowrap cursor-pointer",
-              activeTab === "webhooks"
-                ? "text-[oklch(0.48_0.1394_252.75)]"
-                : "text-gray-500 hover:text-gray-800"
-            )}
-          >
-            <span>Webhooks (CRM)</span>
-            {activeTab === "webhooks" && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[oklch(0.48_0.1394_252.75)] rounded-full" />
-            )}
-          </button>
         </div>
 
         {/* Tab Content Display */}
@@ -255,8 +239,6 @@ export function SettingsView() {
           )}
 
           {activeTab === "faq" && <FaqTab />}
-
-          {activeTab === "webhooks" && <WebhooksTab />}
         </div>
       </div>
     </div>
