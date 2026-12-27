@@ -12,13 +12,17 @@ interface GlobalIncomingCall {
   fromAvatar?: string;
   callType?: string;
   conversationId?: string;
+  callId?: string;
 }
 
 let sharedAudioCtx: AudioContext | null = null;
 
 function getUnlockedAudioCtx(): AudioContext | null {
   if (typeof window === "undefined") return null;
-  const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as Window & { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
   if (!AudioCtx) return null;
   if (!sharedAudioCtx) {
     sharedAudioCtx = new AudioCtx();
@@ -127,6 +131,12 @@ export function GlobalChatNotifier() {
   }, [incomingCall]);
 
   useEffect(() => {
+    if (!incomingCall) return;
+    const timeout = setTimeout(() => setIncomingCall(null), 45000);
+    return () => clearTimeout(timeout);
+  }, [incomingCall]);
+
+  useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
       Notification.requestPermission().catch(() => {});
     }
@@ -171,12 +181,24 @@ export function GlobalChatNotifier() {
               });
             } else if (data.type === "call_offer" && data.from_user_id) {
               const caller = data.from_name || "Attendee";
-              setIncomingCall({
-                fromUserId: data.from_user_id,
-                fromName: caller,
-                fromAvatar: data.from_avatar || "",
-                callType: data.call_type || "audio",
-                conversationId: data.conversation_id || "",
+              setIncomingCall((current) => {
+                if (
+                  current &&
+                  ((data.call_id && current.callId === String(data.call_id)) ||
+                    (data.conversation_id &&
+                      current.conversationId === String(data.conversation_id) &&
+                      String(current.fromUserId) === String(data.from_user_id)))
+                ) {
+                  return current;
+                }
+                return {
+                  fromUserId: data.from_user_id,
+                  fromName: caller,
+                  fromAvatar: data.from_avatar || "",
+                  callType: data.call_type || "audio",
+                  conversationId: data.conversation_id || "",
+                  callId: data.call_id ? String(data.call_id) : undefined,
+                };
               });
               setUnreadBadge((c) => c + 1);
               showBrowserNotification(`Incoming Call from ${caller}`, "Click to answer in Message Team", "/message-team");
@@ -185,7 +207,15 @@ export function GlobalChatNotifier() {
               data.type === "call_reject" ||
               data.type === "call_answer"
             ) {
-              setIncomingCall(null);
+              setIncomingCall((current) => {
+                if (!current) return null;
+                const sameCall =
+                  (data.call_id && current.callId === String(data.call_id)) ||
+                  (data.conversation_id &&
+                    current.conversationId === String(data.conversation_id)) ||
+                  String(data.from_user_id || "") === String(current.fromUserId);
+                return sameCall ? null : current;
+              });
             }
           } catch {
             // Ignore malformed JSON
@@ -236,7 +266,14 @@ export function GlobalChatNotifier() {
 
   const handleAnswerCall = () => {
     try {
-      sessionStorage.setItem("rs_auto_answer_call", "1");
+      sessionStorage.setItem(
+        "rs_auto_answer_call",
+        JSON.stringify({
+          callId: incomingCall?.callId,
+          conversationId: incomingCall?.conversationId,
+          expiresAt: Date.now() + 45000,
+        })
+      );
     } catch {
       // Ignore storage errors
     }

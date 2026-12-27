@@ -10,7 +10,7 @@ export interface PendingAttachment {
   filename: string;
 }
 
-export type CallState = "idle" | "calling" | "ringing" | "connected";
+export type CallState = "idle" | "calling" | "ringing" | "connecting" | "connected";
 
 export interface IncomingCallInfo {
   fromUserId: number | string;
@@ -18,14 +18,18 @@ export interface IncomingCallInfo {
   callType: "audio" | "video";
   sdp: RTCSessionDescriptionInit;
   conversationId?: string;
+  callId?: string;
 }
 
 function playNotificationChime(isCall = false) {
   if (typeof window === "undefined") return;
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as Window & { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getCallAudioContext(AudioCtx);
     if (!isCall) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -64,6 +68,18 @@ function playNotificationChime(isCall = false) {
   }
 }
 
+let callAudioContext: AudioContext | null = null;
+
+function getCallAudioContext(AudioCtx: typeof AudioContext): AudioContext {
+  if (!callAudioContext || callAudioContext.state === "closed") {
+    callAudioContext = new AudioCtx();
+  }
+  if (callAudioContext.state === "suspended") {
+    void callAudioContext.resume().catch(() => {});
+  }
+  return callAudioContext;
+}
+
 export function useMessageTeam() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [activeMemberId, setActiveMemberId] = useState<string>("");
@@ -88,7 +104,11 @@ export function useMessageTeam() {
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const callTargetUserIdRef = useRef<number | string | null>(null);
+  const incomingCallRef = useRef<IncomingCallInfo | null>(null);
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const setupTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const callGenerationRef = useRef(0);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -124,6 +144,10 @@ export function useMessageTeam() {
   }, [callState]);
 
   const cleanupCall = useCallback(() => {
+    if (setupTimeoutRef.current) clearTimeout(setupTimeoutRef.current);
+    if (disconnectTimeoutRef.current) clearTimeout(disconnectTimeoutRef.current);
+    setupTimeoutRef.current = null;
+    disconnectTimeoutRef.current = null;
     if (pcRef.current) {
       pcRef.current.close();
       pcRef.current = null;
@@ -137,19 +161,29 @@ export function useMessageTeam() {
     }
     pendingIceCandidatesRef.current = [];
     callTargetUserIdRef.current = null;
+    incomingCallRef.current = null;
+    callStateRef.current = "idle";
+    callGenerationRef.current++;
     setCallState("idle");
     setIncomingCall(null);
     setCallPeerName("");
     setIsMuted(false);
   }, []);
 
-  const createPeerConnection = useCallback((targetUserId: number | string) => {
+  const createPeerConnection = useCallback((
+    targetUserId: number | string,
+    iceServers: RTCIceServer[]
+  ) => {
     const pc = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+      iceServers,
     });
 
     pc.onicecandidate = (event) => {
-      if (event.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
+      if (
+        pcRef.current === pc &&
+        event.candidate &&
+        wsRef.current?.readyState === WebSocket.OPEN
+      ) {
         wsRef.current.send(
           JSON.stringify({
             type: "call_ice_candidate",
@@ -161,14 +195,43 @@ export function useMessageTeam() {
     };
 
     pc.ontrack = (event) => {
-      if (remoteAudioRef.current && event.streams[0]) {
+      if (pcRef.current === pc && remoteAudioRef.current && event.streams[0]) {
         remoteAudioRef.current.srcObject = event.streams[0];
         remoteAudioRef.current.play().catch(() => {});
       }
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "disconnected" || pc.connectionState === "failed" || pc.connectionState === "closed") {
+      if (pcRef.current !== pc) return;
+      if (pc.connectionState === "connected") {
+        if (setupTimeoutRef.current) clearTimeout(setupTimeoutRef.current);
+        if (disconnectTimeoutRef.current) clearTimeout(disconnectTimeoutRef.current);
+        setupTimeoutRef.current = null;
+        disconnectTimeoutRef.current = null;
+        callStateRef.current = "connected";
+        setCallState("connected");
+      } else if (pc.connectionState === "disconnected") {
+        if (disconnectTimeoutRef.current) clearTimeout(disconnectTimeoutRef.current);
+        disconnectTimeoutRef.current = setTimeout(() => {
+          if (pc.connectionState === "disconnected") {
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              wsRef.current.send(JSON.stringify({
+                type: "call_end",
+                target_user_id: callTargetUserIdRef.current,
+              }));
+            }
+            toast.error("Call connection was lost.");
+            cleanupCall();
+          }
+        }, 10000);
+      } else if (pc.connectionState === "failed") {
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({
+              type: "call_end",
+              target_user_id: callTargetUserIdRef.current,
+            }));
+          }
+        toast.error("Could not establish the call connection.");
         cleanupCall();
       }
     };
@@ -364,6 +427,16 @@ export function useMessageTeam() {
               handleIncomingWsDeleted(data);
             } else if (data.type === "call_offer") {
               if (data.sdp && data.from_user_id) {
+                const callId = data.call_id ? String(data.call_id) : undefined;
+                const currentCall = incomingCallRef.current;
+                const isDuplicate =
+                  !!currentCall &&
+                  ((callId && currentCall.callId === callId) ||
+                    (!callId &&
+                      !currentCall.callId &&
+                      String(currentCall.fromUserId) === String(data.from_user_id) &&
+                      currentCall.conversationId === data.conversation_id));
+                if (isDuplicate) return;
                 if (callStateRef.current !== "idle") {
                   if (wsRef.current?.readyState === WebSocket.OPEN) {
                     wsRef.current.send(
@@ -378,18 +451,39 @@ export function useMessageTeam() {
                   toast.info(`Missed call from ${data.from_name || "Attendee"} (Line busy)`);
                   return;
                 }
-                playNotificationChime(true);
-                setIncomingCall({
+                const call = {
                   fromUserId: data.from_user_id,
                   fromName: data.from_name || "Attendee",
                   callType: data.call_type || "audio",
                   sdp: data.sdp,
                   conversationId: data.conversation_id,
-                });
+                  callId,
+                } satisfies IncomingCallInfo;
+                incomingCallRef.current = call;
+                callTargetUserIdRef.current = call.fromUserId;
+                callStateRef.current = "ringing";
+                setupTimeoutRef.current = setTimeout(() => {
+                  if (callStateRef.current !== "connected" && callStateRef.current !== "idle") {
+                    if (callTargetUserIdRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+                      wsRef.current.send(JSON.stringify({
+                        type: "call_end",
+                        target_user_id: callTargetUserIdRef.current,
+                        conversation_id: call.conversationId,
+                      }));
+                    }
+                    toast.info("Call timed out.");
+                    cleanupCall();
+                  }
+                }, 45000);
+                setIncomingCall(call);
                 setCallState("ringing");
                 setCallPeerName(data.from_name || "Attendee");
               }
             } else if (data.type === "call_answer") {
+              if (
+                callTargetUserIdRef.current &&
+                String(data.from_user_id) !== String(callTargetUserIdRef.current)
+              ) return;
               if (pcRef.current && data.sdp) {
                 pcRef.current
                   .setRemoteDescription(new RTCSessionDescription(data.sdp))
@@ -398,11 +492,15 @@ export function useMessageTeam() {
                       await pcRef.current?.addIceCandidate(new RTCIceCandidate(c));
                     }
                     pendingIceCandidatesRef.current = [];
-                    setCallState("connected");
+                    setCallState("connecting");
                   })
                   .catch(() => {});
               }
             } else if (data.type === "call_ice_candidate") {
+              if (
+                callTargetUserIdRef.current &&
+                String(data.from_user_id) !== String(callTargetUserIdRef.current)
+              ) return;
               if (data.candidate) {
                 if (pcRef.current && pcRef.current.remoteDescription) {
                   pcRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
@@ -413,8 +511,7 @@ export function useMessageTeam() {
             } else if (data.type === "call_reject" || data.type === "call_end") {
               const fromId = String(data.from_user_id || "");
               const activePeerId = String(callTargetUserIdRef.current || "");
-              const ringingPeerId = String(incomingCall?.fromUserId || "");
-              if (activePeerId && fromId && fromId !== activePeerId && fromId !== ringingPeerId) {
+              if (activePeerId && fromId && fromId !== activePeerId) {
                 return;
               }
               toast.info(
@@ -465,8 +562,9 @@ export function useMessageTeam() {
         wsRef.current.close();
         wsRef.current = null;
       }
+      cleanupCall();
     };
-  }, [fetchMembers, handleIncomingWsMessage, handleIncomingWsDeleted]);
+  }, [fetchMembers, handleIncomingWsMessage, handleIncomingWsDeleted, cleanupCall]);
 
   const activeMember = useMemo(() => {
     return members.find((m) => String(m.id) === String(activeMemberId)) || members[0] || null;
@@ -629,18 +727,41 @@ export function useMessageTeam() {
       toast.error("WebSocket is disconnected. Please wait a moment and try again.");
       return;
     }
+    callTargetUserIdRef.current = targetUserId;
+    callStateRef.current = "calling";
+    setCallPeerName(activeMember?.displayName || "Attendee");
+    setCallState("calling");
+    const generation = callGenerationRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (generation !== callGenerationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       localStreamRef.current = stream;
-      callTargetUserIdRef.current = targetUserId;
-      setCallPeerName(activeMember?.displayName || "Attendee");
-      setCallState("calling");
 
-      const pc = createPeerConnection(targetUserId);
+      const iceServers = await messageTeamService.getCallIceServers();
+      if (generation !== callGenerationRef.current) return;
+      setupTimeoutRef.current = setTimeout(() => {
+        if (callStateRef.current !== "connected" && callStateRef.current !== "idle") {
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({
+              type: "call_end",
+              target_user_id: targetUserId,
+              conversation_id: (activeMember as any)?.conversationId,
+            }));
+          }
+          toast.info("Call timed out.");
+          cleanupCall();
+        }
+      }, 45000);
+      const pc = createPeerConnection(targetUserId, iceServers);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
       const offer = await pc.createOffer();
+      if (generation !== callGenerationRef.current) return;
       await pc.setLocalDescription(offer);
+      if (generation !== callGenerationRef.current) return;
 
       wsRef.current.send(
         JSON.stringify({
@@ -664,22 +785,40 @@ export function useMessageTeam() {
       cleanupCall();
       return;
     }
+    callStateRef.current = "connecting";
+    setCallState("connecting");
+    const generation = callGenerationRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (
+        generation !== callGenerationRef.current ||
+        incomingCallRef.current !== incomingCall
+      ) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       localStreamRef.current = stream;
       callTargetUserIdRef.current = incomingCall.fromUserId;
 
-      const pc = createPeerConnection(incomingCall.fromUserId);
+      const iceServers = await messageTeamService.getCallIceServers();
+      if (
+        generation !== callGenerationRef.current ||
+        incomingCallRef.current !== incomingCall
+      ) return;
+      const pc = createPeerConnection(incomingCall.fromUserId, iceServers);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
       await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.sdp));
+      if (generation !== callGenerationRef.current) return;
       for (const c of pendingIceCandidatesRef.current) {
         await pc.addIceCandidate(new RTCIceCandidate(c));
       }
       pendingIceCandidatesRef.current = [];
 
       const answer = await pc.createAnswer();
+      if (generation !== callGenerationRef.current) return;
       await pc.setLocalDescription(answer);
+      if (generation !== callGenerationRef.current) return;
 
       wsRef.current.send(
         JSON.stringify({
@@ -690,9 +829,17 @@ export function useMessageTeam() {
         })
       );
       setIncomingCall(null);
-      setCallState("connected");
+      callStateRef.current = "connecting";
+      setCallState("connecting");
     } catch (err: any) {
       toast.error(err?.message || "Failed to answer call.");
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({
+          type: "call_reject",
+          target_user_id: incomingCall.fromUserId,
+          conversation_id: incomingCall.conversationId,
+        }));
+      }
       cleanupCall();
     }
   }, [incomingCall, cleanupCall, createPeerConnection]);
@@ -703,9 +850,20 @@ export function useMessageTeam() {
     if (typeof window === "undefined") return;
     if (callState !== "ringing" || !incomingCall) return;
     try {
-      if (sessionStorage.getItem("rs_auto_answer_call") === "1") {
-        sessionStorage.removeItem("rs_auto_answer_call");
-        answerCall();
+      const stored = sessionStorage.getItem("rs_auto_answer_call");
+      if (!stored) return;
+      sessionStorage.removeItem("rs_auto_answer_call");
+      const request = JSON.parse(stored) as {
+        callId?: string;
+        conversationId?: string;
+        expiresAt?: number;
+      };
+      const sameCall =
+        (request.callId && request.callId === incomingCall.callId) ||
+        (request.conversationId &&
+          request.conversationId === incomingCall.conversationId);
+      if (request.expiresAt && request.expiresAt > Date.now() && sameCall) {
+        void answerCall();
       }
     } catch {
       // Ignore storage errors

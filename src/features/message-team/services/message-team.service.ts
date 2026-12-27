@@ -17,6 +17,27 @@ export const messageTeamService = {
     return `${wsOrigin}/ws/chat/?token=${encodeURIComponent(token)}`;
   },
 
+  async getCallIceServers(): Promise<RTCIceServer[]> {
+    const res = await apiClient<{
+      data?: { ice_servers?: RTCIceServer[] };
+    }>("/chat/call-ice-servers/");
+    const servers = res?.data?.ice_servers;
+    if (!Array.isArray(servers) || servers.length === 0) {
+      throw new Error("Call connection servers are unavailable.");
+    }
+    const validServers = servers.filter(
+      (server) =>
+        server &&
+        ((typeof server.urls === "string" && server.urls.trim()) ||
+          (Array.isArray(server.urls) &&
+            server.urls.some((url: string) => typeof url === "string" && url.trim())))
+    );
+    if (validServers.length === 0) {
+      throw new Error("Call connection servers are invalid.");
+    }
+    return validServers;
+  },
+
   /**
    * Fetch attendee conversations list in admin mode
    */

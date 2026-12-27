@@ -496,6 +496,8 @@ export function MessageTeamChat() {
                           ? `Incoming call from ${incomingCall?.fromName || callPeerName}`
                           : callState === "calling"
                           ? `Calling ${callPeerName}...`
+                          : callState === "connecting"
+                          ? `Connecting to ${callPeerName}...`
                           : `On call with ${callPeerName} (${String(Math.floor(callDurationSec / 60)).padStart(2, "0")}:${String(callDurationSec % 60).padStart(2, "0")})`}
                       </p>
                       <p className="text-[11px] text-gray-500">1-on-1 P2P Audio Call</p>
