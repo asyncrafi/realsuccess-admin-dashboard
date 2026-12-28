@@ -53,17 +53,16 @@ export function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
   const navContent = (
     <div className="space-y-6">
       {/* Top Logo Container */}
-      <div className="flex items-center justify-between px-2 py-2">
-        <div className="p-3 bg-white rounded-2xl border border-gray-200/80 shadow-xs inline-flex items-center justify-center min-w-[120px]">
-          <Image
-            src="/logo.png"
-            alt="Real Success Logo"
-            width={110}
-            height={40}
-            priority
-            className="h-9 w-auto object-contain"
-          />
-        </div>
+      <div className="flex items-center justify-between px-3 pt-2 pb-1">
+        <Image
+          src="/logo.png"
+          alt="Real Success Logo"
+          width={640}
+          height={433}
+          priority
+          unoptimized
+          className="h-16 w-auto object-contain select-none"
+        />
 
         {onClose && (
           <button

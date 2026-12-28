@@ -11,16 +11,15 @@ export function AuthHeader({
 }: AuthHeaderProps) {
   return (
     <div className="flex flex-col items-center text-center space-y-3 mb-6">
-      <div className="p-2.5 bg-white rounded-xl border border-gray-200/80 shadow-xs inline-flex items-center justify-center min-w-[130px] min-h-[50px]">
-        <Image
-          src="/logo.png"
-          alt="Real Success Logo"
-          width={130}
-          height={45}
-          priority
-          className="h-11 w-auto object-contain"
-        />
-      </div>
+      <Image
+        src="/logo.png"
+        alt="Real Success Logo"
+        width={640}
+        height={433}
+        priority
+        unoptimized
+        className="h-20 w-auto object-contain select-none mb-1"
+      />
       <h1 className="text-2xl font-bold tracking-tight text-gray-900 md:text-3xl">
         {title}
       </h1>
