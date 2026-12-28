@@ -53,11 +53,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       />
 
       <div className="flex-1 flex flex-col min-w-0 w-full">
-        <Header
-          onMenuClick={() => setMobileMenuOpen(true)}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebar={toggleSidebar}
-        />
+        <Header onMenuClick={() => setMobileMenuOpen(true)} />
         <main className="flex-1 min-w-0 w-full p-4 sm:p-6 md:p-8 space-y-6 overflow-y-auto">
           {children}
         </main>

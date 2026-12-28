@@ -1,14 +1,12 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Menu } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { GlobalChatNotifier } from "./global-chat-notifier";
 
 interface HeaderProps {
   onMenuClick?: () => void;
-  sidebarCollapsed?: boolean;
-  onToggleSidebar?: () => void;
 }
 
 function normalizeAvatarUrl(url?: string | null): string {
@@ -22,11 +20,7 @@ function normalizeAvatarUrl(url?: string | null): string {
   return url;
 }
 
-export function Header({
-  onMenuClick,
-  sidebarCollapsed = false,
-  onToggleSidebar,
-}: HeaderProps) {
+export function Header({ onMenuClick }: HeaderProps) {
   const [adminName, setAdminName] = useState("Real Success Admin");
   const [avatar, setAvatar] = useState("/fallback_avatar.png");
 
@@ -84,25 +78,6 @@ export function Header({
             aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
-          </button>
-        )}
-        {onToggleSidebar && (
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            title={
-              sidebarCollapsed
-                ? "Expand sidebar (Ctrl+B)"
-                : "Collapse sidebar (Ctrl+B)"
-            }
-            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="hidden lg:inline-flex p-2 rounded-xl border border-gray-200 bg-gray-50 text-gray-600 hover:text-[oklch(0.48_0.1394_252.75)] hover:bg-blue-50/70 hover:border-blue-200/80 transition-colors cursor-pointer flex-shrink-0"
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-5 w-5" />
-            ) : (
-              <PanelLeftClose className="h-5 w-5" />
-            )}
           </button>
         )}
         <h1 className="text-base sm:text-xl md:text-2xl font-bold text-gray-900 truncate">
