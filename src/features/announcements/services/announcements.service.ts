@@ -114,4 +114,49 @@ export const announcementsService = {
     }
     return newAnnouncement;
   },
+
+  /**
+   * Update an existing announcement (PATCH /announcements/<id>/).
+   * Uses multipart FormData only when uploading a new attachment file.
+   */
+  async updateAnnouncement(
+    id: string,
+    data: Partial<AnnouncementItem> & { eventId?: string; file?: File | null; videoUrl?: string }
+  ): Promise<AnnouncementItem> {
+    let bodyData: FormData | Record<string, any>;
+    if (data.file) {
+      const formData = new FormData();
+      formData.append("event", data.eventId ? String(Number(data.eventId)) : "");
+      if (data.title !== undefined) formData.append("title", data.title);
+      if (data.content !== undefined) formData.append("content", data.content);
+      if (data.category !== undefined) formData.append("category", data.category);
+      if (data.priority !== undefined) formData.append("priority", data.priority);
+      if (data.status !== undefined) formData.append("status", data.status);
+      if (data.publishedBy !== undefined) formData.append("published_by", data.publishedBy);
+      formData.append("video_url", data.videoUrl?.trim() || "");
+      formData.append("file", data.file);
+      bodyData = formData;
+    } else {
+      bodyData = {
+        event: data.eventId ? Number(data.eventId) : null,
+        title: data.title,
+        content: data.content,
+        category: data.category,
+        priority: data.priority,
+        status: data.status,
+        published_by: data.publishedBy,
+        video_url: data.videoUrl?.trim() || "",
+      };
+    }
+
+    const res: any = await apiClient(`/announcements/${id}/`, {
+      method: "PATCH",
+      data: bodyData,
+    });
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("announcementsUpdated"));
+    }
+    return (res?.data || res) as AnnouncementItem;
+  },
 };

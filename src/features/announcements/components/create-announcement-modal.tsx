@@ -21,6 +21,7 @@ export function CreateAnnouncementModal() {
   const searchParams = useSearchParams();
 
   const action = searchParams.get("action");
+  const announcementId = searchParams.get("id");
   const isEdit = action === "edit";
   const isOpen = action === "create" || action === "edit";
 
@@ -34,12 +35,28 @@ export function CreateAnnouncementModal() {
   const [videoUrl, setVideoUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [loadingAnnouncement, setLoadingAnnouncement] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const resetForm = () => {
+    setSelectedEventId("");
+    setTitle("");
+    setContent("");
+    setVideoUrl("");
+    setSelectedFile(null);
+    setFileName(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      resetForm();
+      return;
+    }
 
     apiClient("/events/")
       .then((res: any) => {
@@ -54,18 +71,42 @@ export function CreateAnnouncementModal() {
       })
       .catch(() => {});
 
-    if (!isEdit) {
-      setTitle("");
-      setContent("");
-      setVideoUrl("");
+    if (isEdit && announcementId) {
       setSelectedFile(null);
-      setFileName(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      setLoadingAnnouncement(true);
+      apiClient(`/announcements/${announcementId}/`)
+        .then((res: any) => {
+          const a = res?.data || res;
+          if (!a) return;
+          setSelectedEventId(a.event ? String(a.event) : "");
+          setTitle(a.title || "");
+          setContent(a.content || "");
+          setVideoUrl(a.video_url || "");
+          const existingAttachments = Array.isArray(a.attachments) ? a.attachments : [];
+          if (existingAttachments.length > 0) {
+            setFileName(existingAttachments[0]?.name || "Existing attachment");
+          } else {
+            setFileName(null);
+          }
+        })
+        .catch(() => {
+          toast.error("Failed to load announcement details");
+        })
+        .finally(() => {
+          setLoadingAnnouncement(false);
+        });
+    } else if (!isEdit) {
+      resetForm();
     }
-  }, [isOpen, isEdit]);
+  }, [isOpen, isEdit, announcementId]);
 
   if (!isOpen) return null;
 
   const handleClose = () => {
+    resetForm();
     const params = new URLSearchParams(searchParams.toString());
     params.delete("action");
     params.delete("id");
@@ -90,27 +131,34 @@ export function CreateAnnouncementModal() {
     const selectedEvent = eventsList.find((ev) => ev.id === selectedEventId);
     setSubmitting(true);
     try {
-      await announcementsService.createAnnouncement({
-        eventId: selectedEventId || undefined,
-        eventName: selectedEvent?.name || "All Events",
-        title,
-        publishedBy: "Admin",
-        priority: "Normal",
-        status: "Published",
-        category: "General Announcement",
-        content,
-        videoUrl: videoUrl.trim() || undefined,
-        file: selectedFile,
-      });
-
-      toast.success(
-        isEdit
-          ? "Announcement updated & published!"
-          : "Announcement broadcasted to market attendees!"
-      );
+      if (isEdit && announcementId) {
+        await announcementsService.updateAnnouncement(announcementId, {
+          eventId: selectedEventId || undefined,
+          eventName: selectedEvent?.name || "All Events",
+          title: title.trim(),
+          content,
+          videoUrl: videoUrl.trim() || undefined,
+          file: selectedFile,
+        });
+        toast.success("Announcement updated successfully!");
+      } else {
+        await announcementsService.createAnnouncement({
+          eventId: selectedEventId || undefined,
+          eventName: selectedEvent?.name || "All Events",
+          title: title.trim(),
+          publishedBy: "Admin",
+          priority: "Normal",
+          status: "Published",
+          category: "General Announcement",
+          content,
+          videoUrl: videoUrl.trim() || undefined,
+          file: selectedFile,
+        });
+        toast.success("Announcement broadcasted to market attendees!");
+      }
       handleClose();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to publish announcement");
+      toast.error(err?.message || (isEdit ? "Failed to update announcement" : "Failed to publish announcement"));
     } finally {
       setSubmitting(false);
     }
@@ -237,13 +285,17 @@ export function CreateAnnouncementModal() {
           <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
             <Button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || loadingAnnouncement}
               className="w-full sm:w-auto flex-1 h-12 rounded-full font-semibold text-base"
             >
               {submitting
-                ? "Publishing..."
+                ? isEdit
+                  ? "Saving..."
+                  : "Publishing..."
+                : loadingAnnouncement
+                ? "Loading..."
                 : isEdit
-                ? "Save & Publish"
+                ? "Save Changes"
                 : "Publish Announcement"}
             </Button>
             <button
