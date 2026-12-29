@@ -69,6 +69,15 @@ export function useResources() {
     setEndDate("");
   };
 
+  const deleteResource = async (id: string) => {
+    await apiClient(`/resources/${id}/`, {
+      method: "DELETE",
+    });
+    setResources((prev) => prev.filter((res) => res.id !== id));
+    setSelectedResource((prev) => (prev?.id === id ? null : prev));
+    window.dispatchEvent(new CustomEvent("resourcesUpdated"));
+  };
+
   return {
     searchTerm,
     setSearchTerm,
@@ -84,6 +93,7 @@ export function useResources() {
     setSelectedResource,
     filteredResources,
     clearDateFilter,
+    deleteResource,
     isDateFilterActive: Boolean(startDate || endDate),
   };
 }

@@ -90,6 +90,15 @@ export function useAnnouncements() {
     setEndDate("");
   };
 
+  const deleteAnnouncement = async (id: string) => {
+    await apiClient(`/announcements/${id}/`, {
+      method: "DELETE",
+    });
+    setAnnouncements((prev) => prev.filter((anc) => anc.id !== id));
+    setSelectedAnnouncement((prev) => (prev?.id === id ? null : prev));
+    window.dispatchEvent(new CustomEvent("announcementsUpdated"));
+  };
+
   return {
     searchTerm,
     setSearchTerm,
@@ -105,6 +114,7 @@ export function useAnnouncements() {
     setSelectedAnnouncement,
     filteredAnnouncements,
     clearDateFilter,
+    deleteAnnouncement,
     isDateFilterActive: Boolean(startDate || endDate),
   };
 }

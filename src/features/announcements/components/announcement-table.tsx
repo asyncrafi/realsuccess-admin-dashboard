@@ -11,8 +11,12 @@ import {
   ChevronRight,
   Plus,
   X,
+  Trash2,
+  AlertTriangle,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useAnnouncements } from "../hooks/use-announcements";
+import { AnnouncementItem } from "../types/announcements.types";
 import { AnnouncementDetailsModal } from "./announcement-details-modal";
 import { CreateAnnouncementModal } from "./create-announcement-modal";
 import { Button } from "@/components/ui/button";
@@ -37,10 +41,13 @@ export function AnnouncementTable() {
     setSelectedAnnouncement,
     filteredAnnouncements,
     clearDateFilter,
+    deleteAnnouncement,
     isDateFilterActive,
   } = useAnnouncements();
 
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [announcementToDelete, setAnnouncementToDelete] = useState<AnnouncementItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const datePickerRef = useRef<HTMLDivElement>(null);
 
   // Close Date Picker when clicking outside
@@ -288,6 +295,16 @@ export function AnnouncementTable() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
+
+                        {/* Delete Button */}
+                        <button
+                          type="button"
+                          onClick={() => setAnnouncementToDelete(anc)}
+                          className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-full transition-colors cursor-pointer inline-flex items-center justify-center"
+                          title="Delete Announcement"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -352,6 +369,68 @@ export function AnnouncementTable() {
       <Suspense fallback={null}>
         <CreateAnnouncementModal />
       </Suspense>
+
+      {/* Confirm Delete Announcement Modal */}
+      {announcementToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-2xl w-full max-w-md p-6 md:p-7 space-y-5 text-center relative">
+            <button
+              type="button"
+              onClick={() => !deleting && setAnnouncementToDelete(null)}
+              className="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition-colors cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="mx-auto w-14 h-14 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-red-600">
+              <AlertTriangle className="h-7 w-7" />
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xl font-bold text-gray-900">
+                Are you sure you want to delete this?
+              </h3>
+              <p className="text-sm text-gray-600 leading-relaxed">
+                You are about to delete{" "}
+                <span className="font-bold text-gray-900">&ldquo;{announcementToDelete.title}&rdquo;</span>.
+                This will permanently remove the announcement and its attachments.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setAnnouncementToDelete(null)}
+                className="w-full sm:flex-1 h-11 rounded-full border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-semibold text-sm transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  if (!announcementToDelete) return;
+                  setDeleting(true);
+                  try {
+                    await deleteAnnouncement(announcementToDelete.id);
+                    toast.success("Announcement deleted successfully!");
+                    setAnnouncementToDelete(null);
+                  } catch (err: any) {
+                    toast.error(err?.message || "Failed to delete announcement");
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="w-full sm:flex-1 h-11 rounded-full bg-red-600 hover:bg-red-700 text-white font-semibold text-sm transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                {deleting ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

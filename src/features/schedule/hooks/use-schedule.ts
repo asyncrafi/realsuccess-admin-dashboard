@@ -109,6 +109,15 @@ export function useSchedule() {
     setEndDate("");
   };
 
+  const deleteSession = async (id: string) => {
+    await apiClient(`/schedule/sessions/${id}/`, {
+      method: "DELETE",
+    });
+    setSessions((prev) => prev.filter((sch) => sch.id !== id));
+    setSelectedSession((prev) => (prev?.id === id ? null : prev));
+    window.dispatchEvent(new CustomEvent("scheduleUpdated"));
+  };
+
   return {
     searchTerm,
     setSearchTerm,
@@ -127,6 +136,7 @@ export function useSchedule() {
     setSelectedSession,
     filteredSchedule,
     clearDateFilter,
+    deleteSession,
     isDateFilterActive: Boolean(startDate || endDate),
   };
 }
